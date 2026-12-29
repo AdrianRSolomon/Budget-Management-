@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My budget</title>
+<style>
+:root{--bg:#f3f6f5;--card:#fff;--ink:#152a2c;--mute:#5b7072;--line:#d5dfdd;--a:#0b7a75;--bad:#b83b3b;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1c1e;--card:#172a2d;--ink:#e6f0ee;--mute:#9ab0b0;--line:#2c4447;--a:#4cc2b8;--bad:#f08080;color-scheme:dark}}
+body{margin:0 auto;max-width:960px;padding:16px;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",Ubuntu,sans-serif}
+h1{margin:0}h2{font-size:1rem;margin:0 0 8px}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0;overflow-x:auto}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.g>section{margin:0}
+.big{font-size:1.6rem;font-variant-numeric:tabular-nums}.m{color:var(--mute)}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:5px;padding:4px 7px}
+button{cursor:pointer}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:3px;border-bottom:1px solid var(--line)}th{cursor:pointer}
+td input,td select{border-color:transparent;width:100%;min-width:90px}
+.bar{height:8px;background:var(--line);border-radius:4px}.bar i{display:block;height:100%;background:var(--a);border-radius:4px}
+#pie{width:180px;height:180px;border-radius:50%;margin:auto}svg{width:100%;height:auto}
+</style>
+<h1>My budget</h1>
+<p><select id="mon" aria-label="Month"></select> <button id="addm">Add month</button> <button id="addb">Add fixed bill</button> <button id="sav">Override savings</button> <label><input type="checkbox" id="one" checked> Include one-offs</label></p>
+<p id="msg" class="m"></p><input type="file" id="file" accept=".json" hidden>
+<div class="g" id="cards"></div>
+<section><h2>Savings runway</h2><div id="run"></div></section>
+<section><h2>Budget vs actual</h2><div id="bud"></div></section>
+<div class="g"><section><h2>Spending by category</h2><div id="pie"></div><div id="leg"></div></section><section><h2>Fixed vs variable</h2><div id="fv"></div></section></div>
+<section><h2>Month to month</h2><div id="trend"></div></section>
+<section><h2>Transactions</h2><input id="q" placeholder="Search"> <button id="addt">Add entry</button><table><thead><tr><th data-k="date">Date<th data-k="desc">Description<th data-k="cat">Category<th data-k="type">Type<th data-k="amount">Amount<th data-k="oneoff">One-off<th></tr></thead><tbody id="rows"></tbody></table></section>
+<script>
+const C="Housing,Utilities,Insurance,Subscriptions,Groceries,Dining,Transport,Travel,Shopping,Beauty,Pets,Health,Entertainment,Other".split(","),F=C.slice(0,4),COL=C.map((c,i)=>`hsl(${i*137.5%360} 55% 52%)`);
+let log=[],ro=false,sk="date",dir=1;
+const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`),f=n=>n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}),sum=a=>a.reduce((s,t)=>s+t.amount,0);
+function state(){const tx={},months=new Set,bills={},bud=[],ov={};
+for(const e of log){if(e.t=="month")months.add(e.month);if(e.t=="txn"){tx[e.id]={...e};months.add(e.month)}if(e.t=="edit"&&tx[e.id])Object.assign(tx[e.id],e.set);if(e.t=="bill")bills[e.desc]=e;if(e.t=="budget")bud.push(e);if(e.t=="savings")ov[e.month]=e.amount}
+return{tx:Object.values(tx).filter(t=>!t.void),months:[...months].sort(),bills:Object.values(bills),bud,ov}}
+function calc(S){let prev=null;return S.months.map(m=>{const t=S.tx.filter(x=>x.month==m),ex=t.filter(x=>x.type!="income"),inc=sum(t.filter(x=>x.type=="income")),all=sum(ex),base=sum(ex.filter(x=>!x.oneoff));
+const sav=S.ov[m]??(prev?prev.sav+prev.inc-prev.all:0);return prev={m,t,ex,inc,all,base,sav}})}
+function render(){const S=state(),R=calc(S),sel=$("mon").value||S.months.at(-1),inc1=$("one").checked;
+$("mon").innerHTML=S.months.map(m=>`<option ${m==sel?"selected":""}>${m}</option>`).join("");
+const i=R.findIndex(r=>r.m==sel),r=R[i]||{t:[],ex:[],inc:0,all:0,base:0,sav:0},ex=r.ex.filter(x=>inc1||!x.oneoff),sp=sum(ex);
+if(!R.length&&!ro)$("msg").textContent="No data yet. Choose Add month to start.";
+$("cards").innerHTML=[["Total spending",sp],["Income",r.inc],["Net",r.inc-sp],["Savings (start of month)",r.sav]].map(([n,v])=>`<section><div class="m">${n}</div><div class="big" style="${v<0?"color:var(--bad)":""}">${f(v)}</div></section>`).join("");
+const L=R.slice(Math.max(0,i-5),i+1),avg=k=>L.length?L.reduce((s,x)=>s+x[k],0)/L.length:0,rw=k=>avg(k)>0?Math.max(0,r.sav)/avg(k):null,a=rw("all"),b=rw("base"),mo=v=>v==null?"n/a":v.toFixed(1)+" months";
+$("run").innerHTML=`<div class="g"><div><div class="m">With one-offs</div><div class="big">${mo(a)}</div></div><div><div class="m">Without one-offs</div><div class="big">${mo(b)}</div></div></div>`+(a!=null&&b!=null?`<p>One-offs cost you ${(b-a).toFixed(1)} months.</p>`:"");
+const by=C.map(c=>sum(ex.filter(x=>x.cat==c))),lim={};S.bud.filter(e=>e.month<=sel).sort((x,y)=>x.month.localeCompare(y.month)).forEach(e=>lim[e.cat]=e.amount);
+$("bud").innerHTML=C.map((c,n)=>{const l=lim[c]||0,v=by[n];return`<div>${c}: ${f(v)} of <button data-b="${c}">${l?f(l):"set budget"}</button>${l&&v>l?' <b style="color:var(--bad)">over</b>':""}<div class="bar"><i style="width:${l?Math.min(100,v/l*100):0}%;${l&&v>l?"background:var(--bad)":""}"></i></div></div>`}).join("");
+let at=0;$("pie").style.background=sp>0?`conic-gradient(${by.map((v,n)=>{const s=at;at+=v/sp*100;return`${COL[n]} ${s}% ${at}%`})})`:"var(--line)";
+$("leg").innerHTML=by.map((v,n)=>v?`<div><b style="color:${COL[n]}">■</b> ${C[n]} ${f(v)}</div>`:"").join("");
+const fx=sum(ex.filter(x=>F.includes(x.cat)));$("fv").innerHTML=[["Fixed",fx],["Variable",sp-fx]].map(([n,v])=>`<p>${n}: ${f(v)} (${sp?Math.round(v/sp*100):0}%)</p><div class="bar"><i style="width:${sp?v/sp*100:0}%"></i></div>`).join("");
+const T=R.slice(-12),val=x=>inc1?x.all:x.base,max=Math.max(1,...T.flatMap(x=>[x.inc,val(x)])),X=n=>T.length>1?30+n*540/(T.length-1):300,Y=v=>150-v/max*130;
+const line=(fn,c)=>`<polyline fill="none" stroke="${c}" stroke-width="3" points="${T.map((x,n)=>X(n)+","+Y(fn(x)))}"/>`+T.map((x,n)=>`<circle cx="${X(n)}" cy="${Y(fn(x))}" r="4" fill="${c}"><title>${x.m}: ${f(fn(x))}</title></circle>`).join("");
+$("trend").innerHTML=`<svg viewBox="0 0 600 175">${line(x=>x.inc,"var(--a)")}${line(val,"var(--bad)")}${T.map((x,n)=>`<text x="${X(n)}" y="170" text-anchor="middle" font-size="11" fill="var(--mute)">${x.m.slice(2)}</text>`).join("")}</svg><span style="color:var(--a)">Income</span> and <span style="color:var(--bad)">spending</span>`;
+const q=$("q").value.toLowerCase(),sel2=(k,o,v)=>`<select data-f="${k}">${o.map(c=>`<option ${c==v?"selected":""}>${c}</option>`).join("")}</select>`;
+$("rows").innerHTML=r.t.filter(t=>(inc1||!t.oneoff)&&`${t.date} ${t.desc} ${t.cat} ${t.amount}`.toLowerCase().includes(q)).sort((x,y)=>(sk=="amount"?x.amount-y.amount:String(x[sk]).localeCompare(String(y[sk])))*dir).map(t=>`<tr data-id="${esc(t.id)}"><td><input data-f="date" type="date" value="${esc(t.date)}"><td><input data-f="desc" value="${esc(t.desc)}"><td>${sel2("cat",C,t.cat)}<td>${sel2("type",["expense","income"],t.type)}<td><input data-f="amount" type="number" step="0.01" value="${t.amount}"><td><button data-star aria-label="Toggle one-off">${t.oneoff?"★":"☆"}</button><td><button data-void>Remove</button></tr>`).join("")}
+async function add(es){if(ro)return alert("Read-only. Run python3 serve.py to save changes.");
+const r=await fetch("append",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(es)});if(!r.ok)return alert("Not saved.");log.push(...es);render()}
+const num=(q,d)=>{const s=prompt(q,d??"");if(s===null||s.trim()===""||isNaN(+s))return null;return+s},id=()=>crypto.randomUUID(),cur=()=>$("mon").value;
+$("addm").onclick=async()=>{const S=state(),m=prompt("Month (YYYY-MM)",new Date().toISOString().slice(0,7));if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)||S.months.includes(m))return;
+const es=[{t:"month",month:m},...S.bills.filter(b=>b.amount&&b.from<=m).map(b=>({t:"txn",id:`bill-${m}-${b.desc}`,month:m,date:m+"-01",desc:b.desc,amount:b.amount,cat:b.cat,type:"expense",oneoff:false,source:"fixed bill"}))];
+if(!S.months.length){const s=num("Savings at the start of this month",0);if(s!==null)es.push({t:"savings",month:m,amount:s})}
+await add(es);$("mon").value=m;render()};
+$("addb").onclick=()=>{const desc=prompt("Bill name (e.g. Rent)");if(!desc)return;const cat=prompt("Category: "+F.join(", "),"Housing");if(!C.includes(cat))return alert("Unknown category");const amount=num("Monthly amount (0 stops it)");if(amount===null)return;
+const from=cur()||new Date().toISOString().slice(0,7),es=[{t:"bill",desc,cat,amount,from}],k=`bill-${from}-${desc}`;
+if(cur()){const old=state().tx.find(t=>t.id==k);if(old)es.push({t:"edit",id:k,set:{amount,cat,void:!amount}});else if(amount)es.push({t:"txn",id:k,month:from,date:from+"-01",desc,amount,cat,type:"expense",oneoff:false,source:"fixed bill"})}add(es)};
+$("sav").onclick=()=>{if(!cur())return;const s=prompt("Opening savings for "+cur()+" (leave blank for automatic)");if(s===null)return;if(s.trim()&&isNaN(+s))return;add([{t:"savings",month:cur(),amount:s.trim()?+s:null}])};
+$("addt").onclick=()=>{const m=cur();if(!m)return alert("Add a month first.");add([{t:"txn",id:id(),month:m,date:m+"-01",desc:"New entry",amount:0,cat:"Other",type:"expense",oneoff:false,source:"manual"}])};
+$("bud").onclick=e=>{const c=e.target.dataset.b;if(!c||!cur())return;const a=num("Monthly budget for "+c);if(a!==null)add([{t:"budget",month:cur(),cat:c,amount:a}])};
+$("rows").onchange=e=>{const k=e.target.dataset.f;if(k)add([{t:"edit",id:e.target.closest("tr").dataset.id,set:{[k]:k=="amount"?+e.target.value:e.target.value}}])};
+$("rows").onclick=e=>{const b=e.target.closest("button");if(!b)return;const i=b.closest("tr").dataset.id;add([{t:"edit",id:i,set:"void"in b.dataset?{void:true}:{oneoff:!state().tx.find(t=>t.id==i).oneoff}}])};
+document.querySelector("thead").onclick=e=>{const k=e.target.dataset.k;if(k){dir=k==sk?-dir:1;sk=k;render()}};
+$("q").oninput=$("one").onchange=$("mon").onchange=render;
+$("file").onchange=async e=>{log=JSON.parse(await e.target.files[0].text()).log;render()};
+fetch("data.json").then(r=>r.json()).then(d=>{log=d.log;render()}).catch(()=>{ro=true;$("file").hidden=false;$("msg").textContent="Read-only: choose data.json, or run python3 serve.py to save changes.";render()});
+</script></html>
